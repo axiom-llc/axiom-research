@@ -70,9 +70,14 @@ def validate(path: Path) -> dict:
 
         if isinstance(item["priority"], bool) or not isinstance(item["priority"], int) or item["priority"] < 0:
             fail(f"{item_id}: priority must be a non-negative integer")
-        if (isinstance(item["value_score"], bool)
-                or not isinstance(item["value_score"], (int, float))
-                or not isfinite(item["value_score"])):
+        score = item["value_score"]
+        if isinstance(score, bool) or not isinstance(score, (int, float)):
+            fail(f"{item_id}: value_score must be finite numeric")
+        try:
+            finite = isfinite(score)
+        except OverflowError:
+            finite = False
+        if not finite:
             fail(f"{item_id}: value_score must be finite numeric")
         if item["status"] not in STATUSES:
             fail(f"{item_id}: invalid status")

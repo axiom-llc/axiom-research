@@ -89,7 +89,7 @@ class NativeRSITests(unittest.TestCase):
                     path.write_text(json.dumps(invalid))
                     with self.assertRaisesRegex(ValueError, "created_at"):
                         validate_queue(path)
-            for value in (float("nan"), float("inf"), float("-inf")):
+            for value in (float("nan"), float("inf"), float("-inf"), 10**400, -10**400):
                 with self.subTest(value_score=str(value)):
                     invalid = fixture(1)
                     invalid["items"][0]["value_score"] = value

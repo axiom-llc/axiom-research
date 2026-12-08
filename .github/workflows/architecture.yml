@@ -15,6 +15,17 @@ on:
     branches:
       - main
 
+  workflow_dispatch:
+    inputs:
+      expected_head:
+        description: Exact reviewed feature-branch commit SHA
+        required: true
+        type: string
+      expected_base:
+        description: Exact reviewed current main commit SHA
+        required: true
+        type: string
+
 permissions:
   contents: read
 
@@ -26,6 +37,44 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve validation revisions
+        id: revisions
+        shell: bash
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          EXPECTED_HEAD: ${{ inputs.expected_head }}
+          EXPECTED_BASE: ${{ inputs.expected_base }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              base="$PR_BASE"
+              ;;
+            push)
+              base="$PUSH_BEFORE"
+              if [[ "$base" =~ ^0+$ ]]; then
+                base="$(git rev-list --max-parents=0 "$GITHUB_SHA")"
+              fi
+              ;;
+            workflow_dispatch)
+              [[ "$GITHUB_REF" == refs/heads/* && "$GITHUB_REF" != refs/heads/main ]]
+              [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ && "$EXPECTED_HEAD" == "$GITHUB_SHA" ]]
+              [[ "$EXPECTED_BASE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_BASE" != "$GITHUB_SHA" ]]
+              git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+              [[ "$EXPECTED_BASE" == "$(git rev-parse refs/remotes/origin/main)" ]]
+              git merge-base --is-ancestor "$EXPECTED_BASE" "$GITHUB_SHA"
+              base="$EXPECTED_BASE"
+              ;;
+            *) exit 1 ;;
+          esac
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$base^{commit}"
+          printf 'base=%s\n' "$base" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -40,16 +89,11 @@ jobs:
 
       - name: Validate architecture and changed-file whitespace
         shell: bash
+        env:
+          BASE_SHA: ${{ steps.revisions.outputs.base }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            base="${{ github.event.pull_request.base.sha }}"
-          else
-            base="${{ github.event.before }}"
-            if [[ "$base" =~ ^0+$ ]]; then
-              base="$(git rev-list --max-parents=0 "$GITHUB_SHA")"
-            fi
-          fi
+          base="$BASE_SHA"
           python architecture/tests/check.py --base "$base" --head "$GITHUB_SHA"
           git diff --check "$base" "$GITHUB_SHA" -- \
             architecture \

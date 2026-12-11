@@ -61,7 +61,9 @@ class NativeRSITests(unittest.TestCase):
                 "rules": [rule],
             }))
             subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-            subprocess.run(["git", "add", "rsi/generators.json"], cwd=root, check=True)
+            for path in ("rsi/native.py", RULE["benchmark"], *RULE["tests"]):
+                (root / path).write_bytes((ROOT / path).read_bytes())
+            subprocess.run(["git", "add", "rsi"], cwd=root, check=True)
             commit = ["git", "-c", "user.name=CI",
                       "-c", "user.email=ci@example.invalid", "commit", "-qm"]
             subprocess.run([*commit, "registry"], cwd=root, check=True)

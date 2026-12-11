@@ -19,3 +19,11 @@ This directory contains a **source-anchored candidate generator, regression test
 - [Complete independent review and measured limitations](implementation-review-2026-11-08.md)
 
 Treat the recorded results as a narrow engineering example of source-bound experimentation, review, and explicit non-promotion—not as a proven general optimization framework.
+
+## Revision integrity
+
+The generator verifies exact committed registry, source and validation
+script bytes. Both benchmark paths reconstruct the source-bound proposal;
+the current-queue experiment additionally verifies committed workload
+bytes. Gain percentages use median paired relative improvement. Historical
+measurements retain their original definitions and scope.

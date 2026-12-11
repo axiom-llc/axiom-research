@@ -9,7 +9,7 @@ from statistics import median
 import tempfile
 import time
 
-from rsi.native import generate
+from rsi.native import generate, pinned_file, read_registry, propose
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -44,10 +44,16 @@ def fixture(count=300):
 
 def measure(root=ROOT):
     report = generate(root)
+    if not report["candidates"]:
+        return {"status": "NO_APPLICABLE_RULE", "promotion_authorized": False}
     if len(report["candidates"]) != 1:
-        return {"status": "NO_APPLICABLE_RULE"}
-    rule = json.loads((root / "rsi/generators.json").read_text())["rules"][0]
-    source = (root / rule["path"]).read_text()
+        raise ValueError("ambiguous benchmark candidate")
+    root = root.resolve()
+    revision = report["source_revision"]
+    rule = read_registry(root, revision)[0]
+    source = pinned_file(root, revision, rule["path"])
+    if propose(source, rule, revision) != report["candidates"][0]:
+        raise ValueError("candidate identity mismatch")
     updated = source.replace(rule["before"], rule["after"], 1)
     before, after = load(source), load(updated)
     with tempfile.TemporaryDirectory() as d:
@@ -80,6 +86,9 @@ def measure(root=ROOT):
                     fn(path)
                 sample[key] = (time.perf_counter_ns() - start) / 35
             samples.append(sample)
+    if generate(root, revision) != report:
+        raise ValueError("candidate inputs changed")
+    gain = median(s["before"] - s["after"] for s in samples)
     b = median(s["before"] for s in samples)
     a = median(s["after"] for s in samples)
     return {
@@ -92,9 +101,14 @@ def measure(root=ROOT):
         "paired_samples": 11, "operations_per_sample": 35,
         "baseline_median_ns_per_op": b, "candidate_median_ns_per_op": a,
         "paired_median_gain_ns_per_op": median(s["before"]-s["after"] for s in samples),
-        "gain_percentage": (b-a)*100/b if b>0 else None,
+        "gain_percentage": 100 * median(
+            (s["before"] - s["after"]) / s["before"] for s in samples),
+        "samples": samples,
+        "measurement_unit": "ns/op",
+        "observed_volume": 385,
+        "patch_sha256": report["candidates"][0]["patch_sha256"],
         "quality_equivalent": True, "promotion_authorized": False,
-        "status": "POSITIVE_MACHINE_MEASUREMENT" if a<b else "NONPOSITIVE_MEASUREMENT",
+        "status": "POSITIVE_MACHINE_MEASUREMENT" if gain > 0 else "NONPOSITIVE_MEASUREMENT",
     }
 
 

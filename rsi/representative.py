@@ -11,7 +11,7 @@ import tempfile
 import time
 
 from rsi.benchmark import load
-from rsi.native import generate
+from rsi.native import generate, pinned_file, read_registry, propose
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,16 +22,22 @@ def workload(root: Path = ROOT, *, samples: int = 15, operations: int = 75) -> d
     proposal = generate(root)
     if proposal.get("status") != "GENERATED" or len(proposal["candidates"]) != 1:
         raise ValueError("source-pinned proposal missing")
-    rule = json.loads((root / "rsi/generators.json").read_text())["rules"][0]
+    root = root.resolve()
+    revision = proposal["source_revision"]
+    pinned_file(root, revision, "rsi/representative.py")
+    rule = read_registry(root, revision)[0]
     if rule["path"] != "research_queue_check.py":
         raise ValueError("unapproved acceptance target")
-    source = (root / rule["path"]).read_text()
+    source = pinned_file(root, revision, rule["path"])
+    if propose(source, rule, revision) != proposal["candidates"][0]:
+        raise ValueError("candidate identity mismatch")
     updated = source.replace(rule["before"], rule["after"], 1)
     if source == updated or source.count(rule["before"]) != 1:
         raise ValueError("ambiguous source transformation")
     baseline, candidate = load(source), load(updated)
     queue_path = root / "research-queue.json"
-    original_bytes = queue_path.read_bytes()
+    original_bytes = pinned_file(
+        root, revision, "research-queue.json").encode("utf-8")
     canonical = json.loads(original_bytes)
     if not canonical.get("items"):
         raise ValueError("current canonical queue has no representative items")
@@ -83,7 +89,11 @@ def workload(root: Path = ROOT, *, samples: int = 15, operations: int = 75) -> d
         raise ValueError("canonical source queue was modified")
     before = median(row["baseline"] for row in readings)
     after = median(row["candidate"] for row in readings)
-    gain = (before - after) * 100 / before
+    if generate(root, revision) != proposal:
+        raise ValueError("candidate inputs changed")
+    gain = 100 * median(
+        (row["baseline"] - row["candidate"]) / row["baseline"]
+        for row in readings)
     return {
         "schema": "axiom-research/rsi-representative-acceptance-v1",
         "repository": "axiom-llc/axiom-research",
@@ -104,6 +114,9 @@ def workload(root: Path = ROOT, *, samples: int = 15, operations: int = 75) -> d
             row["baseline"] - row["candidate"] for row in readings),
         "positive_pairs": sum(row["candidate"] < row["baseline"] for row in readings),
         "gain_percentage": gain,
+        "measurement_unit": "ns/op",
+        "observed_volume": len(readings) * operations,
+        "patch_sha256": proposal["candidates"][0]["patch_sha256"],
         "samples": readings,
         "scope": "real current public canonical research-queue.json, local CI runner; not forecast load, field telemetry or universal production distribution",
         "independent_implementation_review": False,

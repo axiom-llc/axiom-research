@@ -25,7 +25,7 @@ Treat the recorded results as a narrow engineering example of source-bound exper
 The generator verifies exact committed registry, source and validation
 script bytes. Both benchmark paths reconstruct the source-bound proposal;
 the current-queue experiment additionally verifies committed workload
-bytes. Gain percentages use median paired relative improvement. Historical
+bytes. Paired gain percentages use median paired relative improvement. Historical
 measurements retain their original definitions and scope.
 
 ## Measurement compatibility

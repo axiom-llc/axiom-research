@@ -27,3 +27,14 @@ script bytes. Both benchmark paths reconstruct the source-bound proposal;
 the current-queue experiment additionally verifies committed workload
 bytes. Gain percentages use median paired relative improvement. Historical
 measurements retain their original definitions and scope.
+
+## Measurement compatibility
+
+The existing gain_percentage field retains its federated v1 definition.
+Paired relative gain and signed paired latency gain are recorded separately.
+Conflicting signs produce MIXED_OR_NONPOSITIVE. Receipts include raw samples,
+exact digests, workload identity, environment and a canonical receipt hash.
+
+An exhausted generator emits a read-only NO_APPLICABLE_RULE receipt.
+Federated acceptance of exhaustion requires a coordinated Director verifier
+update before the registered source optimization can be applied.

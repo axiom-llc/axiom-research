@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 from hashlib import sha256
 import json
+import math
+import platform
 from pathlib import Path
 from statistics import median
 import tempfile
@@ -42,10 +44,79 @@ def fixture(count=300):
     }
 
 
+def summarize(samples, operations, left, right):
+    if (type(operations) is not int or operations < 1
+        or len(samples) < 11
+        or any(set(row) != {left, right}
+               or any(type(v) not in (int, float)
+                      or not math.isfinite(v) or v <= 0
+                      for v in row.values())
+               for row in samples)):
+        raise ValueError("invalid paired timing evidence")
+
+    before = median(row[left] for row in samples)
+    after = median(row[right] for row in samples)
+    gain = median(row[left] - row[right] for row in samples)
+    legacy = 100 * (before - after) / before
+    paired = 100 * median(
+        (row[left] - row[right]) / row[left] for row in samples)
+
+    status = (
+        "MIXED_OR_NONPOSITIVE" if (gain > 0) != (legacy > 0)
+        else "POSITIVE_MACHINE_MEASUREMENT" if gain > 0
+        else "NONPOSITIVE_MEASUREMENT"
+    )
+
+    return {
+        "paired_samples": len(samples),
+        "operations_per_sample": operations,
+        "observed_volume": len(samples) * operations,
+        "measurement_unit": "ns/op",
+        "baseline_median_ns_per_op": before,
+        "candidate_median_ns_per_op": after,
+        "paired_median_gain_ns_per_op": gain,
+        "gain_percentage": legacy,
+        "paired_gain_percentage": paired,
+        "positive_pairs": sum(row[left] > row[right] for row in samples),
+        "samples": samples,
+        "paired_measurement_status": (
+            "POSITIVE_MACHINE_MEASUREMENT" if gain > 0
+            else "NONPOSITIVE_MEASUREMENT"
+        ),
+        "status": status,
+    }
+
+
+def seal(report):
+    report["environment"] = {
+        "python": platform.python_version(),
+        "system": platform.system(),
+        "machine": platform.machine(),
+        "clock": "perf_counter_ns",
+    }
+    report["production_frequency"] = None
+    report["promotion_authorized"] = False
+    report["receipt_sha256"] = sha256(json.dumps(
+        report, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=True, allow_nan=False).encode()).hexdigest()
+    return report
+
+
+def exhausted(proposal, schema):
+    return seal({
+        "schema": schema,
+        "repository": proposal["repository"],
+        "source_revision": proposal["source_revision"],
+        "status": "NO_APPLICABLE_RULE",
+        "candidate_count": 0,
+        "mutation_authority": False,
+    })
+
+
 def measure(root=ROOT):
     report = generate(root)
     if not report["candidates"]:
-        return {"status": "NO_APPLICABLE_RULE", "promotion_authorized": False}
+        return exhausted(report, "axiom-native-rsi/benchmark-v1")
     if len(report["candidates"]) != 1:
         raise ValueError("ambiguous benchmark candidate")
     root = root.resolve()
@@ -88,28 +159,24 @@ def measure(root=ROOT):
             samples.append(sample)
     if generate(root, revision) != report:
         raise ValueError("candidate inputs changed")
-    gain = median(s["before"] - s["after"] for s in samples)
-    b = median(s["before"] for s in samples)
-    a = median(s["after"] for s in samples)
-    return {
+    return seal({
         "schema": "axiom-native-rsi/benchmark-v1",
-        "source_revision": report["source_revision"],
+        "repository": report["repository"],
+        "source_revision": revision,
         "candidate_id": report["candidates"][0]["candidate_id"],
         "source_sha256": sha256(source.encode()).hexdigest(),
         "candidate_sha256": sha256(updated.encode()).hexdigest(),
-        "workload_provenance": "synthetic 300-record canonical-schema fixture",
-        "paired_samples": 11, "operations_per_sample": 35,
-        "baseline_median_ns_per_op": b, "candidate_median_ns_per_op": a,
-        "paired_median_gain_ns_per_op": median(s["before"]-s["after"] for s in samples),
-        "gain_percentage": 100 * median(
-            (s["before"] - s["after"]) / s["before"] for s in samples),
-        "samples": samples,
-        "measurement_unit": "ns/op",
-        "observed_volume": 385,
         "patch_sha256": report["candidates"][0]["patch_sha256"],
-        "quality_equivalent": True, "promotion_authorized": False,
-        "status": "POSITIVE_MACHINE_MEASUREMENT" if gain > 0 else "NONPOSITIVE_MEASUREMENT",
-    }
+        "benchmark_sha256": sha256(pinned_file(
+            root, revision, "rsi/benchmark.py").encode()).hexdigest(),
+        "workload_id": "synthetic-300-record-queue",
+        "workload_sha256": sha256(json.dumps(fixture()).encode()).hexdigest(),
+        "workload_provenance": "synthetic 300-record canonical-schema fixture",
+        "quality_equivalent": True,
+        "mutation_authority": False,
+        **summarize(samples, 35, "before", "after"),
+    })
+
 
 
 if __name__ == "__main__":

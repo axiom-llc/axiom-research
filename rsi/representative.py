@@ -10,16 +10,20 @@ from statistics import median
 import tempfile
 import time
 
-from rsi.benchmark import load
+from rsi.benchmark import load, summarize, seal, exhausted
 from rsi.native import generate, pinned_file, read_registry, propose
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def workload(root: Path = ROOT, *, samples: int = 15, operations: int = 75) -> dict:
-    if samples < 11 or operations < 1:
+    if (type(samples) is not int or type(operations) is not int
+        or samples < 11 or operations < 1):
         raise ValueError("insufficient matched samples")
     proposal = generate(root)
+    if proposal["status"] == "NO_APPLICABLE_RULE":
+        return exhausted(
+            proposal, "axiom-research/rsi-representative-acceptance-v1")
     if proposal.get("status") != "GENERATED" or len(proposal["candidates"]) != 1:
         raise ValueError("source-pinned proposal missing")
     root = root.resolve()
@@ -87,44 +91,31 @@ def workload(root: Path = ROOT, *, samples: int = 15, operations: int = 75) -> d
 
     if queue_path.read_bytes() != original_bytes:
         raise ValueError("canonical source queue was modified")
-    before = median(row["baseline"] for row in readings)
-    after = median(row["candidate"] for row in readings)
     if generate(root, revision) != proposal:
         raise ValueError("candidate inputs changed")
-    gain = 100 * median(
-        (row["baseline"] - row["candidate"]) / row["baseline"]
-        for row in readings)
-    return {
+    return seal({
         "schema": "axiom-research/rsi-representative-acceptance-v1",
-        "repository": "axiom-llc/axiom-research",
-        "source_revision": proposal["source_revision"],
+        "repository": proposal["repository"],
+        "source_revision": revision,
         "candidate_id": proposal["candidates"][0]["candidate_id"],
         "source_sha256": proposal["candidates"][0]["source_sha256"],
         "candidate_sha256": proposal["candidates"][0]["candidate_sha256"],
+        "patch_sha256": proposal["candidates"][0]["patch_sha256"],
+        "benchmark_sha256": sha256(pinned_file(
+            root, revision, "rsi/representative.py").encode()).hexdigest(),
         "canonical_queue_sha256": sha256(original_bytes).hexdigest(),
         "canonical_items": len(canonical["items"]),
         "canonical_result": expected,
         "negative_holdouts": holdouts,
         "behavior_equivalent": True,
-        "paired_samples": len(readings),
-        "operations_per_sample": operations,
-        "baseline_median_ns_per_op": before,
-        "candidate_median_ns_per_op": after,
-        "paired_median_gain_ns_per_op": median(
-            row["baseline"] - row["candidate"] for row in readings),
-        "positive_pairs": sum(row["candidate"] < row["baseline"] for row in readings),
-        "gain_percentage": gain,
-        "measurement_unit": "ns/op",
-        "observed_volume": len(readings) * operations,
-        "patch_sha256": proposal["candidates"][0]["patch_sha256"],
-        "samples": readings,
-        "scope": "real current public canonical research-queue.json, local CI runner; not forecast load, field telemetry or universal production distribution",
+        "workload_id": "current-public-canonical-queue",
+        "scope": "Current committed public queue; not production distribution",
         "independent_implementation_review": False,
         "production_distribution_covered": False,
         "mutation_authority": False,
-        "promotion_authorized": False,
+        **summarize(readings, operations, "baseline", "candidate"),
         "status": "MEASURED_CURRENT_CANONICAL_QUEUE",
-    }
+    })
 
 
 def main() -> None:
@@ -135,7 +126,7 @@ def main() -> None:
     args.output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n")
     print(json.dumps({k: result[k] for k in
                       ("status", "source_revision", "canonical_items",
-                       "paired_samples", "gain_percentage", "promotion_authorized")},
+                       "paired_samples", "gain_percentage", "promotion_authorized") if k in result},
                      sort_keys=True))
 
 

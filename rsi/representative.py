@@ -78,8 +78,8 @@ def workload(root: Path = ROOT, *, samples: int = 15, operations: int = 75) -> d
         candidate(queue_path)
     readings = []
     for n in range(samples):
-        order = (("baseline", baseline), ("candidate", candidate)) if n % 2 == 0 else (
-            ("candidate", candidate), ("baseline", baseline))
+        order = (("base", baseline), ("candidate", candidate)) if n % 2 == 0 else (
+            ("candidate", candidate), ("base", baseline))
         result = {}
         for label, fn in order:
             start = time.perf_counter_ns()
@@ -113,7 +113,7 @@ def workload(root: Path = ROOT, *, samples: int = 15, operations: int = 75) -> d
         "independent_implementation_review": False,
         "production_distribution_covered": False,
         "mutation_authority": False,
-        **summarize(readings, operations, "baseline", "candidate"),
+        **summarize(readings, operations, "base", "candidate"),
         "status": "MEASURED_CURRENT_CANONICAL_QUEUE",
     })
 

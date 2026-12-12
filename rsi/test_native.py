@@ -10,14 +10,21 @@ from research_queue_check import validate as validate_queue
 
 ROOT = Path(__file__).resolve().parents[1]
 RULE = json.loads((ROOT / "rsi/generators.json").read_text())["rules"][0]
-SOURCE = (ROOT / RULE["path"]).read_text()
+CURRENT_SOURCE = (ROOT / RULE["path"]).read_text()
+APPLIED = (CURRENT_SOURCE.count(RULE["before"]) == 0
+           and CURRENT_SOURCE.count(RULE["after"]) == 1)
+# Keep exercising the original transformation after verified saturation.
+SOURCE = (CURRENT_SOURCE.replace(RULE["after"], RULE["before"], 1)
+          if APPLIED else CURRENT_SOURCE)
 
 
 class NativeRSITests(unittest.TestCase):
     def test_generation_revision_binding_and_idempotency(self):
         report = generate(ROOT)
         self.assertEqual(report["repository"], "axiom-llc/axiom-research")
-        self.assertEqual(len(report["candidates"]), 1)
+        self.assertEqual(report["status"],
+                         "NO_APPLICABLE_RULE" if APPLIED else "GENERATED")
+        self.assertEqual(len(report["candidates"]), 0 if APPLIED else 1)
         self.assertFalse(report["mutation_authority"])
         self.assertEqual(propose(SOURCE, RULE, "a"*40),
                          propose(SOURCE, RULE, "a"*40))
@@ -98,10 +105,18 @@ class NativeRSITests(unittest.TestCase):
                             "commit", "-qm", "applied fixture"],
                            cwd=root, check=True)
             self.assertEqual(generate(root)["status"], "NO_APPLICABLE_RULE")
-            for receipt in (measure(root), workload(root)):
-                self.assertEqual(receipt["status"], "NO_APPLICABLE_RULE")
-                self.assertFalse(receipt["promotion_authorized"])
-                self.assertEqual(receipt["candidate_count"], 0)
+            self.assertEqual(measure(root), {
+                "schema": "axiom-native-rsi/benchmark-v1",
+                "repository": "axiom-llc/axiom-research",
+                "source_revision": generate(root)["source_revision"],
+                "status": "NO_APPLICABLE_RULE",
+                "promotion_authorized": False,
+                "mutation_authority": False,
+            })
+            receipt = workload(root)
+            self.assertEqual(receipt["status"], "NO_APPLICABLE_RULE")
+            self.assertFalse(receipt["promotion_authorized"])
+            self.assertEqual(receipt["candidate_count"], 0)
 
     def test_reject_noncanonical_dates_and_nonfinite_scores(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -132,6 +147,18 @@ class NativeRSITests(unittest.TestCase):
         self.assertEqual(result["paired_median_gain_ns_per_op"], 1)
         self.assertEqual(result["status"], "MIXED_OR_NONPOSITIVE")
         self.assertEqual(result["observed_volume"], 150)
+        self.assertEqual(result["samples_ns_per_op"], rows)
+        self.assertAlmostEqual(result["paired_relative_gain_percentage"], 1.0)
+        for before, after, status in (
+            (10, 9, "POSITIVE_MACHINE_MEASUREMENT"),
+            (10, 10, "NONPOSITIVE_MEASUREMENT"),
+            (10, 11, "NONPOSITIVE_MEASUREMENT"),
+        ):
+            evidence = summarize([{"before": before, "after": after}] * 11,
+                                 10, "before", "after")
+            self.assertEqual(evidence["status"], status)
+            self.assertAlmostEqual(evidence["paired_relative_gain_percentage"],
+                                   100 * (before - after) / before)
         self.assertAlmostEqual(result["gain_percentage"],
             100 * (3 - 99) / 3)
         for invalid in (True, 0, -1, float("nan"), float("inf")):

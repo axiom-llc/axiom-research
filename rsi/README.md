@@ -31,10 +31,18 @@ measurements retain their original definitions and scope.
 ## Measurement compatibility
 
 The existing gain_percentage field retains its federated v1 definition.
-Paired relative gain and signed paired latency gain are recorded separately.
-Conflicting signs produce MIXED_OR_NONPOSITIVE. Receipts include raw samples,
-exact digests, workload identity, environment and a canonical receipt hash.
+Paired relative gain (`paired_relative_gain_percentage`) and signed paired
+latency gain (`paired_median_gain_ns_per_op`) are recorded separately.
+Conflicting signs produce MIXED_OR_NONPOSITIVE. Measurement receipts include
+`samples_ns_per_op`, exact digests, workload identity, environment and a
+canonical receipt hash. The current-queue receipt uses the same signed fields
+with `base` and `candidate` timing keys; earlier archived receipts retain their
+original field names and definitions.
 
-An exhausted generator emits a read-only NO_APPLICABLE_RULE receipt.
-Federated acceptance of exhaustion requires a coordinated Director verifier
-update before the registered source optimization can be applied.
+An exhausted generator emits a read-only NO_APPLICABLE_RULE benchmark envelope
+binding the repository and revision without timing or promotion claims. The
+separate current-queue exhaustion receipt retains its sealed metadata. Director
+independently checks applicability before accepting the federated envelope.
+Regression tests retain transformation and measurement coverage in an isolated
+pre-application fixture after saturation. This compatibility does not authorize
+the source optimization.

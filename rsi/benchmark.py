@@ -76,9 +76,9 @@ def summarize(samples, operations, left, right):
         "candidate_median_ns_per_op": after,
         "paired_median_gain_ns_per_op": gain,
         "gain_percentage": legacy,
-        "paired_gain_percentage": paired,
+        "paired_relative_gain_percentage": paired,
         "positive_pairs": sum(row[left] > row[right] for row in samples),
-        "samples": samples,
+        "samples_ns_per_op": samples,
         "paired_measurement_status": (
             "POSITIVE_MACHINE_MEASUREMENT" if gain > 0
             else "NONPOSITIVE_MEASUREMENT"
@@ -103,14 +103,18 @@ def seal(report):
 
 
 def exhausted(proposal, schema):
-    return seal({
+    envelope = {
         "schema": schema,
         "repository": proposal["repository"],
         "source_revision": proposal["source_revision"],
         "status": "NO_APPLICABLE_RULE",
-        "candidate_count": 0,
+        "promotion_authorized": False,
         "mutation_authority": False,
-    })
+    }
+    # Federated exhaustion is a status envelope, not a timing measurement.
+    if schema == "axiom-native-rsi/benchmark-v1":
+        return envelope
+    return seal({**envelope, "candidate_count": 0})
 
 
 def measure(root=ROOT):

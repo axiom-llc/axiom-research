@@ -19,3 +19,22 @@ This directory contains a **source-anchored candidate generator, regression test
 - [Complete independent review and measured limitations](implementation-review-2026-11-08.md)
 
 Treat the recorded results as a narrow engineering example of source-bound experimentation, review, and explicit non-promotion—not as a proven general optimization framework.
+
+## Revision integrity
+
+The generator verifies exact committed registry, source and validation
+script bytes. Both benchmark paths reconstruct the source-bound proposal;
+the current-queue experiment additionally verifies committed workload
+bytes. Paired gain percentages use median paired relative improvement. Historical
+measurements retain their original definitions and scope.
+
+## Measurement compatibility
+
+The existing gain_percentage field retains its federated v1 definition.
+Paired relative gain and signed paired latency gain are recorded separately.
+Conflicting signs produce MIXED_OR_NONPOSITIVE. Receipts include raw samples,
+exact digests, workload identity, environment and a canonical receipt hash.
+
+An exhausted generator emits a read-only NO_APPLICABLE_RULE receipt.
+Federated acceptance of exhaustion requires a coordinated Director verifier
+update before the registered source optimization can be applied.

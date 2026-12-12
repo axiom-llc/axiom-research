@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from rsi.native import GenerationError, generate, propose, validate_rule
-from rsi.benchmark import fixture, load
+from rsi.benchmark import fixture, load, summarize, measure
 from research_queue_check import validate as validate_queue
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +61,9 @@ class NativeRSITests(unittest.TestCase):
                 "rules": [rule],
             }))
             subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-            subprocess.run(["git", "add", "rsi/generators.json"], cwd=root, check=True)
+            for path in ("rsi/native.py", RULE["benchmark"], *RULE["tests"]):
+                (root / path).write_bytes((ROOT / path).read_bytes())
+            subprocess.run(["git", "add", "rsi"], cwd=root, check=True)
             commit = ["git", "-c", "user.name=CI",
                       "-c", "user.email=ci@example.invalid", "commit", "-qm"]
             subprocess.run([*commit, "registry"], cwd=root, check=True)
@@ -75,6 +77,31 @@ class NativeRSITests(unittest.TestCase):
             registry.write_text(registry.read_text().replace("answer = 2", "answer = 3"))
             with self.assertRaises(GenerationError):
                 generate(root)
+
+    def test_exhausted_registry_remains_read_only(self):
+        from rsi.representative import workload
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            paths = ["rsi/native.py", "rsi/generators.json",
+                     RULE["benchmark"], *RULE["tests"], RULE["path"]]
+            for name in paths:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((ROOT / name).read_bytes())
+            source = root / RULE["path"]
+            source.write_text(SOURCE.replace(
+                RULE["before"], RULE["after"], 1))
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "-c", "user.name=Fixture",
+                            "-c", "user.email=fixture@example.invalid",
+                            "commit", "-qm", "applied fixture"],
+                           cwd=root, check=True)
+            self.assertEqual(generate(root)["status"], "NO_APPLICABLE_RULE")
+            for receipt in (measure(root), workload(root)):
+                self.assertEqual(receipt["status"], "NO_APPLICABLE_RULE")
+                self.assertFalse(receipt["promotion_authorized"])
+                self.assertEqual(receipt["candidate_count"], 0)
 
     def test_reject_noncanonical_dates_and_nonfinite_scores(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -96,6 +123,21 @@ class NativeRSITests(unittest.TestCase):
                     path.write_text(json.dumps(invalid))
                     with self.assertRaisesRegex(ValueError, "value_score"):
                         validate_queue(path)
+
+    def test_measurement_contract(self):
+        rows = [{"base": 2, "candidate": 1},
+                {"base": 100, "candidate": 99},
+                {"base": 3, "candidate": 101}] * 5
+        result = summarize(rows, 10, "base", "candidate")
+        self.assertEqual(result["paired_median_gain_ns_per_op"], 1)
+        self.assertEqual(result["status"], "MIXED_OR_NONPOSITIVE")
+        self.assertEqual(result["observed_volume"], 150)
+        self.assertAlmostEqual(result["gain_percentage"],
+            100 * (3 - 99) / 3)
+        for invalid in (True, 0, -1, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                summarize([{"base": invalid, "candidate": 1}]*11,
+                          10, "base", "candidate")
 
     def test_git_patch_reversal_recovers_exact_bytes(self):
         patch=propose(SOURCE,RULE,"a"*40)["patch"]
